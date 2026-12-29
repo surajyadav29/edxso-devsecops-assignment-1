@@ -60,13 +60,14 @@ services:
         condition: service_healthy
 
   prometheus:
-    image: prom/prometheus:v2.55.1
-    volumes:
-      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    ports:
-      - "9090:9090"
-    depends_on:
-      - api
+      image: prom/prometheus:v2.55.1
+      volumes:
+        - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+        - ../monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      ports:
+        - "9090:9090"
+      depends_on:
+        - api
 
   grafana:
     image: grafana/grafana:11.3.0

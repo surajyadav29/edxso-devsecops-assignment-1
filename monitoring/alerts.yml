@@ -1,0 +1,30 @@
+groups:
+  - name: edxso-alerts
+    interval: 30s
+    rules:
+      - alert: EdxsoApiDown
+        expr: up{job="edxso-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "EDXSO API is unreachable from Prometheus"
+          description: "Target edxso-api has been down for more than 1 minute."
+
+      - alert: EdxsoGenerateFailuresSpike
+        expr: increase(generate_failures_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spike in POST /api/generate failures"
+          description: "More than 5 failed generate requests occurred in the last 5 minutes."
+
+      - alert: EdxsoQueueBacklogSustained
+        expr: rq_queue_depth > 25
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sustained video_jobs queue backlog"
+          description: "rq_queue_depth has remained above 25 for at least 3 minutes."
