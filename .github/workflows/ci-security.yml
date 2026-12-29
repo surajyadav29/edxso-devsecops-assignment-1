@@ -1,0 +1,95 @@
+name: CI Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-scan:
+    name: Dependency Vulnerability Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: python -m pip install --upgrade pip && pip install pip-audit
+
+      - name: Audit Python dependencies (warn on medium/low, fail on critical/high)
+        continue-on-error: true
+        id: pip_audit
+        run: |
+          if [ -f app/requirements.txt ] && [ -s app/requirements.txt ]; then
+            pip-audit -r app/requirements.txt --strict --format json > pip-audit.json || true
+            cat pip-audit.json
+          else
+            echo "No non-empty app/requirements.txt found; skipping."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Enforce gate on CRITICAL/HIGH vulnerabilities
+        if: steps.pip_audit.outputs.skipped != 'true'
+        run: |
+          python - <<'EOF'
+          import json, pathlib, sys
+          p = pathlib.Path("pip-audit.json")
+          if not p.exists():
+              sys.exit(0)
+          data = json.loads(p.read_text())
+          deps = data.get("dependencies", data if isinstance(data, list) else [])
+          block = []
+          for d in deps:
+              for v in d.get("vulns", []):
+                  sev = str(v.get("severity", "")).upper()
+                  if any(k in sev for k in ("CRITICAL", "HIGH")):
+                      block.append((d.get("name"), v.get("id"), sev))
+          if block:
+              print("Blocking CRITICAL/HIGH findings:", block)
+              sys.exit(1)
+          print("No CRITICAL/HIGH findings; medium/low treated as warnings.")
+          EOF
+
+  image-scan:
+    name: Container Image Scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build demo image
+        run: docker build -t edxso-app:ci ./app
+
+      - name: Scan image for CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: edxso-app:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL
